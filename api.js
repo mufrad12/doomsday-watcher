@@ -27,8 +27,10 @@ function datesToCheck(releaseDate, now = new Date()) {
   return out;
 }
 
-function isBookable(s) {
-  if (/cancel|closed|draft|ended|archiv|sold/i.test(String(s.status || ''))) return false;
+function isBookable(s, today) {
+  if (/cancel|closed|draft|ended|archiv|sold|review|pending|reject/i.test(String(s.status || ''))) return false;
+  if (today && s.date && String(s.date).slice(0, 10) < today) return false; // past show
+  if (/^counter$/i.test(String(s.effectiveSalesChannel || ''))) return false; // not sold online
   const seats = [s.availableSeats, s.onlineSeats].filter(n => typeof n === 'number');
   if (seats.length) return seats.some(n => n > 0);
   return /open|active|scheduled|sale|published|live/i.test(String(s.status || ''));
@@ -67,7 +69,8 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
     }
     // The server may ignore filters, so check movie and venue here too.
     const mine = shows.filter(s => (!s.movieId || s.movieId === movie.id) && (!s.venueId || s.venueId === venue.id));
-    const open = mine.filter(isBookable);
+    const today = dhakaDate(0, now);
+    const open = mine.filter(s => isBookable(s, today));
     if (open.length) {
       const lines = open.map(s => {
         const seats = typeof s.availableSeats === 'number' ? `, ${s.availableSeats} seats left` : '';
