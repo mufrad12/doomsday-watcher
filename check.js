@@ -22,6 +22,8 @@ function saveState(s) {
 async function sendTelegram(text) {
   const { TELEGRAM_BOT_TOKEN: t, TELEGRAM_CHAT_ID: c } = process.env;
   if (!t || !c) return console.log('Telegram not configured, skipped');
+  // Telegram rejects messages over 4096 characters; the email keeps the full list.
+  if (text.length > 4000) text = text.slice(0, text.lastIndexOf('\n\n', 3900)) + '\n\n...more shows, full list in your email.';
   const r = await fetch(`https://api.telegram.org/bot${t}/sendMessage`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ chat_id: c, text }),
