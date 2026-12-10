@@ -36,6 +36,8 @@ Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workf
 
 ## What the messages mean
 
+- **"Tickets not open yet"**: a daily status note, sent on the first check after 9 AM Dhaka
+  time while Doomsday has no bookable Centrepoint, Uttara show. Stops once tickets open.
 - **"Now marked Now Showing"**: a one-time heads-up that bookings may be opening, sent before
   any Centrepoint, Uttara show is found.
 - **"Tickets are OPEN"**: includes date, time and a direct seat link. Sent once. To re-arm it, delete the `state-…` caches under
@@ -47,8 +49,8 @@ Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workf
 
 - GitHub runs scheduled jobs late or skips them when busy; expect every 15 to 30 minutes.
 - The API check makes 3 to 13 read-only requests per run and never touches booking or payment
-  endpoints. The showtime and branch response formats were never seen, so the first real run's
-  `api-*.json` files are the true test.
+  endpoints. The shows endpoint ignores the branch filter, so the watcher checks the branch itself,
+  and skips cancelled, past, under-review and counter-only shows.
 - The page fallback reads the Centrepoint, Uttara section of the schedule (all 3 dates shown) and counts the
   movie as open only when its card has a showtime link (`/shows/<id>/seats`). If Star Cineplex
   redesigns the page, you get a "Layout not recognised" problem alert instead of silence.

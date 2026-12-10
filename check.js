@@ -153,6 +153,15 @@ async function check() {
         `The checker could not read ${URL}.\nReason: ${r.detail}\nSee the latest run's screenshot in GitHub Actions.`);
       state.lastErrorAlert = Date.now();
     }
+  } else if (r.status === 'NOT_OPEN') {
+    // One "still not released" note a day, on the first check after 9 AM Dhaka time (UTC+6, no DST).
+    const dhaka = new Date(Date.now() + 6 * 3600000);
+    const today = dhaka.toISOString().slice(0, 10);
+    if (dhaka.getUTCHours() >= 9 && state.lastDailyNote !== today) {
+      await alertAll('Avengers: Doomsday: tickets not open yet at Centrepoint, Uttara',
+        `Checked ${today} ${dhaka.toISOString().slice(11, 16)} Dhaka time.\n${r.detail}.\n\nThe watcher keeps checking every 15 minutes and will alert you as soon as Doomsday shows can be booked.`);
+      state.lastDailyNote = today;
+    }
   }
   state.lastStatus = r.status;
   state.lastRun = new Date().toISOString();
