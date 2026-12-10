@@ -1,0 +1,158 @@
+// Checks Star Cineplex showtimes for bookable Avengers: Doomsday shows at one branch,
+// then alerts by Telegram and email. Result is OPEN, NOT_OPEN or BLOCKED/ERROR.
+const fs = require('fs');
+const { chromium } = require('playwright');
+const nodemailer = require('nodemailer');
+const { checkViaApi } = require('./api');
+
+const URL = process.env.TARGET_URL || 'https://www.starcineplex.com/showtimes';
+const MOVIE = /doomsday/i;
+const BRANCH = new RegExp(process.env.BRANCH || 'centrepoint', 'i');
+const STATE_FILE = 'state/state.json';
+const ERROR_ALERT_GAP_MS = 6 * 60 * 60 * 1000;
+
+function loadState() {
+  try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; }
+}
+function saveState(s) {
+  fs.mkdirSync('state', { recursive: true });
+  fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
+}
+
+async function sendTelegram(text) {
+  const { TELEGRAM_BOT_TOKEN: t, TELEGRAM_CHAT_ID: c } = process.env;
+  if (!t || !c) return console.log('Telegram not configured, skipped');
+  const r = await fetch(`https://api.telegram.org/bot${t}/sendMessage`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: c, text }),
+  });
+  if (!r.ok) throw new Error(`Telegram ${r.status}: ${await r.text()}`);
+  console.log('Telegram sent');
+}
+
+async function sendEmail(subject, text) {
+  const { GMAIL_USER: u, GMAIL_APP_PASSWORD: p, ALERT_EMAIL: to } = process.env;
+  if (!u || !p || !to) return console.log('Email not configured, skipped');
+  const mail = nodemailer.createTransport({ service: 'gmail', auth: { user: u, pass: p } });
+  await mail.sendMail({ from: u, to, subject, text });
+  console.log('Email sent');
+}
+
+async function alertAll(subject, text) {
+  const results = await Promise.allSettled([sendTelegram(`${subject}\n\n${text}`), sendEmail(subject, text)]);
+  results.filter(r => r.status === 'rejected').forEach(r => console.error('Alert failed:', r.reason.message));
+}
+
+// Clicks the branch button (e.g. "Centrepoint, Uttara CPU") if it is there.
+async function selectBranch(page) {
+  const btn = page.locator('button').filter({ hasText: BRANCH }).first();
+  if (!(await btn.count())) return false;
+  await btn.click({ timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(3000);
+  return true;
+}
+
+// Inside the branch's block (the <li> holding its <h2>), find the movie's card
+// (h3 link to /movies/...) and collect its showtime links (/shows/<id>/seats).
+async function scanBranch(page) {
+  return page.evaluate(([branchSrc, movieSrc]) => {
+    const branch = new RegExp(branchSrc, 'i');
+    const movie = new RegExp(movieSrc, 'i');
+    const h2 = [...document.querySelectorAll('h2')].find(h => branch.test(h.textContent));
+    const block = h2 && h2.closest('li');
+    if (!block) return { branchFound: false, shows: [] };
+    const shows = [];
+    for (const a of block.querySelectorAll('h3 a[href*="/movies/"]')) {
+      if (!movie.test(a.textContent) && !movie.test(a.getAttribute('href'))) continue;
+      const card = a.closest('li') || a.parentElement;
+      for (const s of card.querySelectorAll('a[href*="/shows/"]')) {
+        const time = (s.innerText.match(/\d{1,2}:\d{2}\s?(AM|PM)/i) || [''])[0];
+        shows.push({ title: a.innerText.split('\n')[0].trim(), time, url: s.href });
+      }
+    }
+    return { branchFound: true, shows };
+  }, [BRANCH.source, MOVIE.source]);
+}
+
+async function checkPage() {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  try {
+    await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    // Wait up to 45 s for Cloudflare's "Just a moment..." page to clear.
+    await page.waitForFunction(() => !/just a moment/i.test(document.title), null, { timeout: 45000 })
+      .catch(() => {});
+    await page.waitForTimeout(5000);
+    if (/just a moment/i.test(await page.title())) return { status: 'BLOCKED', detail: 'Cloudflare check did not clear' };
+    const branchSelected = await selectBranch(page);
+    const dateButtons = page.locator('button').filter({ hasText: /^\s*(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s*\d{1,2}/ });
+    const dates = Math.max(1, Math.min(await dateButtons.count(), 7));
+    let branchSeen = false;
+    const found = [];
+    for (let i = 0; i < dates; i++) {
+      const btn = dateButtons.nth(i);
+      const label = (await btn.count()) ? (await btn.innerText()).replace(/\s+/g, '').replace(/^([A-Za-z]{3})(\d+)([A-Za-z]+)$/, '$1 $2 $3') : 'today';
+      if (await btn.count()) { await btn.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(3000); }
+      const r = await scanBranch(page);
+      branchSeen = branchSeen || r.branchFound;
+      r.shows.forEach(s => { if (!found.some(f => f.endsWith(s.url))) found.push(`${label} ${s.time} ${s.title}\n${s.url}`); });
+    }
+    if (!branchSeen) return { status: 'ERROR', detail: 'Layout not recognised: Centrepoint, Uttara section not found' };
+    return { status: found.length ? 'OPEN' : 'NOT_OPEN', branchSelected, detail: found.join('\n\n') };
+  } catch (e) {
+    return { status: 'ERROR', detail: e.message.split('\n')[0] };
+  } finally {
+    fs.mkdirSync('debug', { recursive: true });
+    await page.screenshot({ path: 'debug/page.png', fullPage: true }).catch(() => {});
+    fs.writeFileSync('debug/page.html', await page.content().catch(() => ''));
+    await browser.close();
+  }
+}
+
+// Saves every API response so a run's artifact shows exactly what GitHub received.
+let apiCalls = 0;
+function logApi(path, status, body) {
+  fs.mkdirSync('debug', { recursive: true });
+  const name = `debug/api-${++apiCalls}-${path.split('?')[0].replace(/\W+/g, '_')}.json`;
+  fs.writeFileSync(name, `// GET ${path} -> HTTP ${status}\n${body.slice(0, 200000)}`);
+}
+
+// API first (no browser). If it fails, fall back to reading the showtimes page.
+async function check() {
+  const a = await checkViaApi(fetch, logApi);
+  if (a.status !== 'ERROR') return { ...a, via: 'api' };
+  console.log('API check failed, trying the page:', a.detail);
+  const p = await checkPage();
+  if (p.status === 'BLOCKED' || p.status === 'ERROR') return { status: p.status, detail: `API: ${a.detail}. Page: ${p.detail}` };
+  return { ...p, via: 'page' };
+}
+
+(async () => {
+  const state = loadState();
+  const r = process.env.FORCE_ALERT === '1'
+    ? { status: 'OPEN', branchSelected: true, detail: 'TEST ALERT: this is a test, tickets are not necessarily open.' }
+    : await check();
+  console.log(JSON.stringify(r, null, 2));
+
+  if (r.nowShowing && !state.alertedNowShowing) {
+    await alertAll('Avengers: Doomsday is now marked "Now Showing" at Star Cineplex',
+      `Bookings may be opening. Check now: ${URL}\n\nNo bookable Centrepoint, Uttara show was found yet; you will get another alert when one is.`);
+    state.alertedNowShowing = true;
+  }
+
+  if (r.status === 'OPEN' && (!state.alertedOpen || process.env.FORCE_ALERT === '1')) {
+    const note = r.via === 'api' || r.branchSelected ? '' : '\n(Warning: could not click the Centrepoint, Uttara button; showtimes were still read from its section.)';
+    await alertAll('Avengers: Doomsday tickets are OPEN at Star Cineplex',
+      `Book now: ${URL}${note}\n\nWhat the checker saw:\n${r.detail}`);
+    if (process.env.FORCE_ALERT !== '1') state.alertedOpen = true;
+  } else if (r.status === 'BLOCKED' || r.status === 'ERROR') {
+    if (Date.now() - (state.lastErrorAlert || 0) > ERROR_ALERT_GAP_MS) {
+      await alertAll(`Ticket checker problem: ${r.status}`,
+        `The checker could not read ${URL}.\nReason: ${r.detail}\nSee the latest run's screenshot in GitHub Actions.`);
+      state.lastErrorAlert = Date.now();
+    }
+  }
+  state.lastStatus = r.status;
+  state.lastRun = new Date().toISOString();
+  saveState(state);
+})();

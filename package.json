@@ -1,0 +1,9 @@
+{
+  "name": "doomsday-watcher",
+  "private": true,
+  "scripts": { "check": "node check.js" },
+  "dependencies": {
+    "nodemailer": "^6.9.16",
+    "playwright": "^1.49.0"
+  }
+}

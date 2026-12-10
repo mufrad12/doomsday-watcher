@@ -1,0 +1,54 @@
+# Avengers: Doomsday ticket watcher
+
+Checks Star Cineplex every 15 minutes on GitHub Actions. It first asks the public read-only API
+behind the site (`api.kichole.com`, no browser needed) and falls back to reading
+https://www.starcineplex.com/showtimes in a browser if the API can't be reached. Sends one Telegram
+message and one email when Avengers: Doomsday showtimes can be booked at the Uttara branch.
+No computer needs to stay on.
+
+## Setup (about 10 minutes)
+
+1. **Create the repo.** On github.com create a new **public** repository (public repos get unlimited
+   free Actions minutes; your secrets stay hidden). Upload `check.js`, `api.js`, `package.json`, `.gitignore`
+   and this README with *Add file > Upload files*. Then use *Add file > Create new file*, type the
+   name `.github/workflows/watch.yml`, and paste in the contents of that file.
+2. **Telegram bot.** In Telegram, message `@BotFather`, send `/newbot`, and copy the token it gives.
+   Send any message to your new bot, then open
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy the number after
+   `"chat":{"id":`.
+3. **Gmail App Password.** Turn on 2-Step Verification for your Google account, then create an
+   App Password at https://myaccount.google.com/apppasswords and copy the 16 letters.
+4. **Add 5 secrets** in the repo under *Settings > Secrets and variables > Actions > New repository secret*:
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GMAIL_USER` (your Gmail address),
+   `GMAIL_APP_PASSWORD`, `ALERT_EMAIL` (where alerts go).
+
+## First run (do this right away)
+
+Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workflow*.
+
+- Leave `force_alert` at `0` for the first run. When it finishes, open the run and download the
+  `debug-…` artifact.
+  - `api-*.json` files hold what the API returned. If they contain movie and venue data, the
+    watcher works from GitHub. Send them back once so the showtime field names can be confirmed.
+  - If they contain "Just a moment…" or an error, the API is blocked too; check `page.png`. If that
+    also shows Cloudflare's page, GitHub is blocked and this route will not work.
+- Run it again with `force_alert` = `1` to confirm the Telegram message and the email arrive.
+
+## What the messages mean
+
+- **"Now marked Now Showing"**: a one-time heads-up that bookings may be opening, sent before
+  any Centrepoint, Uttara show is found.
+- **"Tickets are OPEN"**: includes date, time and a direct seat link. Sent once. To re-arm it, delete the `state-…` caches under
+  *Actions > Caches*.
+- **"Ticket checker problem: BLOCKED/ERROR"**: the site could not be read (Cloudflare or a
+  timeout). Sent at most once every 6 hours.
+
+## Limits
+
+- GitHub runs scheduled jobs late or skips them when busy; expect every 15 to 30 minutes.
+- The API check makes 3 to 13 read-only requests per run and never touches booking or payment
+  endpoints. The showtime and branch response formats were never seen, so the first real run's
+  `api-*.json` files are the true test.
+- The page fallback reads the Centrepoint, Uttara section of the schedule (all 3 dates shown) and counts the
+  movie as open only when its card has a showtime link (`/shows/<id>/seats`). If Star Cineplex
+  redesigns the page, you get a "Layout not recognised" problem alert instead of silence.
