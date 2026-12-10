@@ -74,7 +74,7 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
     if (open.length) {
       const lines = open.map(s => {
         const seats = typeof s.availableSeats === 'number' ? `, ${s.availableSeats} seats left` : '';
-        return `${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}\nhttps://starcineplex.com/shows/${s.id}/seats`;
+        return `${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}\nShow ID: ${s.id}\nhttps://starcineplex.com/shows/${s.id}/seats`;
       });
       return { status: 'OPEN', detail: lines.join('\n\n') };
     }

@@ -97,7 +97,7 @@ async function checkPage() {
       if (await btn.count()) { await btn.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(3000); }
       const r = await scanBranch(page);
       branchSeen = branchSeen || r.branchFound;
-      r.shows.forEach(s => { if (!found.some(f => f.endsWith(s.url))) found.push(`${label} ${s.time} ${s.title}\n${s.url}`); });
+      r.shows.forEach(s => { if (!found.some(f => f.endsWith(s.url))) found.push(`${label} ${s.time} ${s.title}\nShow ID: ${(s.url.match(/\/shows\/([^/?#]+)/) || [])[1] || '?'}\n${s.url}`); });
     }
     if (!branchSeen) return { status: 'ERROR', detail: 'Layout not recognised: Centrepoint, Uttara section not found' };
     return { status: found.length ? 'OPEN' : 'NOT_OPEN', branchSelected, detail: found.join('\n\n') };
