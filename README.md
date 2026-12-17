@@ -49,6 +49,10 @@ Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workf
   that newly has seats on the watched day (added later, or a sold-out show that got seats back).
   Never twice for the same show. Telegram alerts carry a "Book on Star Cineplex" button for the
   first show listed; if Telegram refuses the button, the message is resent without it.
+- **Subjects**: emails come from "Doomsday Watcher", and subjects name the show, for example
+  "OPEN: Doomsday Mon 21 Dec ⭐ 1:45 PM 3D, 180 seats (+2 more), Centrepoint, Uttara".
+- **Reminders**: after the OPEN alert, 2 Telegram-only reminders, at least 100 s apart, while your
+  show (`PREFER_TIME`) still has seats. They stop for good once it sells out. None on a forced test.
 - **"Tickets not open yet"**: a daily status note, sent on the first check after 9 AM Dhaka
   time while Doomsday has no bookable Centrepoint, Uttara show. Stops once tickets open.
 - **"Now marked Now Showing"**: a one-time heads-up that bookings may be opening, sent before

@@ -14,6 +14,18 @@ const DAY_LABEL = SHOW_DATE ? new Date(`${SHOW_DATE}T12:00:00Z`).toLocaleDateStr
 const OPEN_KEY = SHOW_DATE ? `alertedOpen_${SHOW_DATE}` : 'alertedOpen';
 const FOR_DAY = DAY_LABEL ? ` ${DAY_LABEL}` : '';
 const ERROR_ALERT_GAP_MS = 6 * 60 * 60 * 1000;
+const REPEAT_KEY = `repeatsLeft_${SHOW_DATE || 'any'}`; // Telegram reminders still to send for your show
+const LAST_KEY = `lastOpenAlertAt_${SHOW_DATE || 'any'}`;
+const REPEAT_GAP_MS = 100 * 1000; // checks run every 2 min; never remind twice within 100 s
+
+// "13:45" -> "1:45 PM"; anything else (such as "4:00 PM" from the page) is kept as is.
+const t12 = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? `${(+m[1] % 12) || 12}:${m[2]} ${+m[1] < 12 ? 'AM' : 'PM'}` : (t || ''); };
+const showLine = s => `${s.preferred ? '⭐ ' : ''}${t12(s.time)} ${s.format || ''}${typeof s.seats === 'number' ? `, ${s.seats} seats` : ''}`.replace(/\s+/g, ' ').trim();
+const subjectFor = (kind, list) => {
+  const top = list.find(s => s.preferred) || list[0];
+  const more = list.length > 1 ? ` (+${list.length - 1} more)` : '';
+  return `${kind}: Doomsday${FOR_DAY}${top && top.time ? ` ${showLine(top)}${more}` : ''}, Centrepoint, Uttara`;
+};
 
 function loadState() {
   try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; }
@@ -48,7 +60,7 @@ async function sendEmail(subject, text) {
   const { GMAIL_USER: u, GMAIL_APP_PASSWORD: p, ALERT_EMAIL: to } = process.env;
   if (!u || !p || !to) return console.log('Email not configured, skipped');
   const mail = nodemailer.createTransport({ service: 'gmail', auth: { user: u, pass: p } });
-  await mail.sendMail({ from: u, to, subject, text });
+  await mail.sendMail({ from: `"Doomsday Watcher" <${u}>`, to, subject, text });
   console.log('Email sent');
 }
 
@@ -173,17 +185,32 @@ async function check() {
   const SEEN_KEY = `seenShows_${SHOW_DATE || 'any'}`;
   if (r.status === 'OPEN' && (!state[OPEN_KEY] || process.env.FORCE_ALERT === '1')) {
     const note = r.via === 'api' || r.branchSelected ? '' : '\n(Warning: could not click the Centrepoint, Uttara button; showtimes were still read from its section.)';
-    await alertAll(`Avengers: Doomsday${FOR_DAY} tickets are OPEN at Centrepoint, Uttara`,
+    const forced = process.env.FORCE_ALERT === '1';
+    await alertAll(subjectFor(forced ? 'TEST OPEN' : 'OPEN', shows),
       `Book now: ${URL}${note}\n\nWhat the checker saw:\n${r.detail}`, shows[0] && shows[0].url);
-    if (process.env.FORCE_ALERT !== '1') { state[OPEN_KEY] = true; state[SEEN_KEY] = shows.map(s => s.id); }
+    if (!forced) {
+      state[OPEN_KEY] = true; state[SEEN_KEY] = shows.map(s => s.id);
+      state[REPEAT_KEY] = 2; state[LAST_KEY] = Date.now(); // two reminders while your show has seats
+    }
   } else if (r.status === 'OPEN') {
     // Already alerted: send one short alert for shows added since, never for the same show twice.
     if (!state[SEEN_KEY]) state[SEEN_KEY] = shows.map(s => s.id); // alerted before this feature existed
     const added = shows.filter(s => !state[SEEN_KEY].includes(s.id));
     if (added.length) {
-      await alertAll(`New Avengers: Doomsday${FOR_DAY} show${added.length > 1 ? 's' : ''} at Centrepoint, Uttara`,
-        `${added.map(s => s.block).join('\n\n')}`, added[0].url);
+      await alertAll(subjectFor('NEW', added), `${added.map(s => s.block).join('\n\n')}`, added[0].url);
       state[SEEN_KEY].push(...added.map(s => s.id));
+    }
+    if (state[REPEAT_KEY] > 0) {
+      // Telegram-only reminder, only while your show (or, with no preferred show, any show) has seats.
+      // Once your show is gone, reminders stop for good; a run that just sent a NEW alert sends none.
+      const target = process.env.PREFER_TIME ? shows.find(s => s.preferred) : shows[0];
+      if (!target) state[REPEAT_KEY] = 0;
+      else if (!added.length && Date.now() - (state[LAST_KEY] || 0) >= REPEAT_GAP_MS) {
+        const n = 3 - state[REPEAT_KEY];
+        await sendTelegram(`REMINDER ${n} of 2: Doomsday${FOR_DAY} ${showLine(target)} left at Centrepoint, Uttara\n${target.url}`, target.url)
+          .catch(e => console.error('Reminder failed:', e.message));
+        state[REPEAT_KEY]--; state[LAST_KEY] = Date.now();
+      }
     }
   } else if (r.status === 'BLOCKED' || r.status === 'ERROR') {
     if (Date.now() - (state.lastErrorAlert || 0) > ERROR_ALERT_GAP_MS) {
@@ -192,6 +219,7 @@ async function check() {
       state.lastErrorAlert = Date.now();
     }
   } else if (r.status === 'NOT_OPEN') {
+    state[REPEAT_KEY] = 0; // everything sold out: no more reminders
     if (process.env.STATUS_EVERY_RUN === '1') { // short Telegram-only status after every check
       const t = new Date(Date.now() + 6 * 3600000).toISOString().slice(11, 16);
       await sendTelegram(`Doomsday${FOR_DAY}: not on sale yet at Centrepoint, Uttara (checked ${t} Dhaka time)`).catch(e => console.error('Status failed:', e.message));

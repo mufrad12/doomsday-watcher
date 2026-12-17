@@ -87,7 +87,7 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
         const seats = typeof s.availableSeats === 'number' ? `, ${s.availableSeats} seats left` : '';
         const star = isPreferred(s) ? `⭐ YOUR SHOW: ` : '';
         const pick = isPreferred(s) && PREFER_SEATS ? `\nPick ${PREFER_SEATS}` : '';
-        return { id: s.id, url, block: `${star}${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}${pick}\nShow ID: ${s.id}\n${url}` };
+        return { id: s.id, url, time: String(s.time || '').slice(0, 5), format: s.format || '', seats: s.availableSeats, preferred: isPreferred(s), block: `${star}${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}${pick}\nShow ID: ${s.id}\n${url}` };
       });
       const lines = list.map(x => x.block);
       if (PREFER_TIME && !open.some(isPreferred)) {
