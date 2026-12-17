@@ -159,7 +159,7 @@ async function check() {
 (async () => {
   const state = loadState();
   const r = process.env.FORCE_ALERT === '1'
-    ? { status: 'OPEN', branchSelected: true, detail: 'TEST ALERT: this is a test, tickets are not necessarily open.' }
+    ? { status: 'OPEN', branchSelected: true, detail: 'TEST ALERT: this is a test, tickets are not necessarily open.', shows: [{ id: 'test', url: URL, block: '' }] }
     : await check();
   console.log(JSON.stringify(r, null, 2));
 
