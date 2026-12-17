@@ -129,6 +129,14 @@ async function check() {
   const a = await checkViaApi(fetch, logApi);
   if (a.status !== 'ERROR') return { ...a, via: 'api' };
   console.log('API check failed, trying the page:', a.detail);
+  // The browser is only needed for this fallback, so install it here instead of on every run (~30 s).
+  if (process.env.SKIP_BROWSER_INSTALL !== '1') {
+    try {
+      require('child_process').execSync('npx playwright install --with-deps chromium', { stdio: 'inherit', timeout: 300000 });
+    } catch (e) {
+      return { status: 'ERROR', detail: `API: ${a.detail}. Browser install failed: ${e.message.split('\n')[0]}` };
+    }
+  }
   const p = await checkPage();
   if (p.status === 'BLOCKED' || p.status === 'ERROR') return { status: p.status, detail: `API: ${a.detail}. Page: ${p.detail}` };
   return { ...p, via: 'page' };

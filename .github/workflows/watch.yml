@@ -23,7 +23,6 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
 
       - name: Restore alert state
         uses: actions/cache/restore@v4
