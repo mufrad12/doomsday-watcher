@@ -152,7 +152,12 @@ function logApi(path, status, body) {
 
 // API first (no browser). If it fails, fall back to reading the showtimes page.
 async function check() {
-  const a = await checkViaApi(fetch, logApi);
+  let a = await checkViaApi(fetch, logApi);
+  if (a.status === 'ERROR') { // one-off network blips happen: wait and try once more before falling back
+    console.log('API check failed, retrying in 10 s:', a.detail);
+    await new Promise(res => setTimeout(res, Number(process.env.API_RETRY_MS || 10000)));
+    a = await checkViaApi(fetch, logApi);
+  }
   if (a.status !== 'ERROR') return { ...a, via: 'api' };
   console.log('API check failed, trying the page:', a.detail);
   // The browser is only needed for this fallback, so install it here instead of on every run (~30 s).
@@ -174,6 +179,7 @@ async function check() {
     ? { status: 'OPEN', branchSelected: true, detail: 'TEST ALERT: this is a test, tickets are not necessarily open.', shows: [{ id: 'test', url: URL, block: '' }] }
     : await check();
   console.log(JSON.stringify(r, null, 2));
+  if (r.status === 'OPEN' || r.status === 'NOT_OPEN') state.problemStreak = 0;
 
   if (r.nowShowing && !state.alertedNowShowing && !SHOW_DATE) { // pre-release heads-up only
     await alertAll('Avengers: Doomsday is now marked "Now Showing" at Star Cineplex',
@@ -213,9 +219,11 @@ async function check() {
       }
     }
   } else if (r.status === 'BLOCKED' || r.status === 'ERROR') {
-    if (Date.now() - (state.lastErrorAlert || 0) > ERROR_ALERT_GAP_MS) {
+    // Only alert once 3 checks in a row have failed (about 6 min), so a single blip stays quiet.
+    state.problemStreak = (state.problemStreak || 0) + 1;
+    if (state.problemStreak >= 3 && Date.now() - (state.lastErrorAlert || 0) > ERROR_ALERT_GAP_MS) {
       await alertAll(`Ticket checker problem: ${r.status}`,
-        `The checker could not read ${URL}.\nReason: ${r.detail}\nSee the latest run's screenshot in GitHub Actions.`);
+        `The checker failed ${state.problemStreak} checks in a row reading ${URL}.\nReason: ${r.detail}\nSee the latest run's screenshot in GitHub Actions.`);
       state.lastErrorAlert = Date.now();
     }
   } else if (r.status === 'NOT_OPEN') {

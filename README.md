@@ -53,6 +53,8 @@ Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workf
   "OPEN: Doomsday Mon 21 Dec ⭐ 1:45 PM 3D, 180 seats (+2 more), Centrepoint, Uttara".
 - **Reminders**: after the OPEN alert, 2 Telegram-only reminders, at least 100 s apart, while your
   show (`PREFER_TIME`) still has seats. They stop for good once it sells out. None on a forced test.
+- **Problem alert**: sent only after 3 checks in a row fail (about 6 min), at most every 6 hours. Each
+  check retries the API once after 10 s before trying the page, so a single network blip stays quiet.
 - **"Tickets not open yet"**: a daily status note, sent on the first check after 9 AM Dhaka
   time while Doomsday has no bookable Centrepoint, Uttara show. Stops once tickets open.
 - **"Now marked Now Showing"**: a one-time heads-up that bookings may be opening, sent before
