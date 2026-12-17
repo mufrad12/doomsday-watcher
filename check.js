@@ -141,7 +141,7 @@ async function check() {
     : await check();
   console.log(JSON.stringify(r, null, 2));
 
-  if (r.nowShowing && !state.alertedNowShowing) {
+  if (r.nowShowing && !state.alertedNowShowing && !SHOW_DATE) { // pre-release heads-up only
     await alertAll('Avengers: Doomsday is now marked "Now Showing" at Star Cineplex',
       `Bookings may be opening. Check now: ${URL}\n\nNo bookable Centrepoint, Uttara show was found yet; you will get another alert when one is.`);
     state.alertedNowShowing = true;
@@ -166,7 +166,7 @@ async function check() {
     // One "still not released" note a day, on the first check after 9 AM Dhaka time (UTC+6, no DST).
     const dhaka = new Date(Date.now() + 6 * 3600000);
     const today = dhaka.toISOString().slice(0, 10);
-    if (dhaka.getUTCHours() >= 9 && state.lastDailyNote !== today) {
+    if (process.env.DAILY_NOTE !== '0' && dhaka.getUTCHours() >= 9 && state.lastDailyNote !== today) {
       await alertAll(`Avengers: Doomsday${FOR_DAY}: tickets not open yet at Centrepoint, Uttara`,
         `Checked ${today} ${dhaka.toISOString().slice(11, 16)} Dhaka time.\n${r.detail}.\n\nThe watcher keeps checking every 15 minutes and will alert you as soon as Doomsday${FOR_DAY} shows can be booked.`);
       state.lastDailyNote = today;

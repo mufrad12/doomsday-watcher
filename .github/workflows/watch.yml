@@ -37,7 +37,11 @@ jobs:
         env:
           FORCE_ALERT: ${{ github.event.inputs.force_alert || '0' }}
           SHOW_DATE: '2026-12-21'  # alert only for Centrepoint shows on this day
-          STATUS_EVERY_RUN: '1'    # Telegram status after every check; set to '0' to stop
+          STATUS_EVERY_RUN: '0'    # '1' = Telegram status after every check
+          DAILY_NOTE: '0'          # '1' = daily 'not open yet' note after 9 AM Dhaka
+          PREFER_TIME: '13:45'     # this show goes first in the alert
+          PREFER_FORMAT: '3D'
+          PREFER_SEATS: 'H12, H13, H14 (or anything in H10 to H16)'
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

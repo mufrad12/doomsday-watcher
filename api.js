@@ -6,6 +6,12 @@ const MOVIE = /doomsday/i;
 const VENUE = new RegExp(process.env.BRANCH || 'centrepoint', 'i');
 const MAX_DATES = 10;
 const SHOW_DATE = process.env.SHOW_DATE || ''; // e.g. 2026-12-21: only shows on this day count
+// Preferred show goes first in the alert, e.g. PREFER_TIME=13:45 PREFER_FORMAT=3D.
+const PREFER_TIME = process.env.PREFER_TIME || '';
+const PREFER_FORMAT = process.env.PREFER_FORMAT || '';
+const PREFER_SEATS = process.env.PREFER_SEATS || '';
+const isPreferred = s => !!PREFER_TIME && String(s.time || '').slice(0, 5) === PREFER_TIME
+  && (!PREFER_FORMAT || String(s.format || '').toUpperCase() === PREFER_FORMAT.toUpperCase());
 
 // Responses may be a bare array or wrapped in { items | data | results | value }.
 const asList = d => (Array.isArray(d) ? d : d && [d.items, d.data, d.results, d.value].find(Array.isArray)) || null;
@@ -75,10 +81,17 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
     const today = dhakaDate(0, now);
     const open = mine.filter(s => isBookable(s, today));
     if (open.length) {
-      const lines = open.map(s => {
+      const sorted = [...open.filter(isPreferred), ...open.filter(s => !isPreferred(s))];
+      const lines = sorted.map(s => {
         const seats = typeof s.availableSeats === 'number' ? `, ${s.availableSeats} seats left` : '';
-        return `${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}\nShow ID: ${s.id}\nhttps://starcineplex.com/shows/${s.id}/seats`;
+        const star = isPreferred(s) ? `⭐ YOUR SHOW: ` : '';
+        const pick = isPreferred(s) && PREFER_SEATS ? `\nPick ${PREFER_SEATS}` : '';
+        return `${star}${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}${pick}\nShow ID: ${s.id}\nhttps://starcineplex.com/shows/${s.id}/seats`;
       });
+      if (PREFER_TIME && !open.some(isPreferred)) {
+        const why = mine.some(isPreferred) ? 'sold out' : 'not listed';
+        lines.unshift(`Your show (${PREFER_TIME} ${PREFER_FORMAT}): ${why}. Other Centrepoint shows with seats:`);
+      }
       return { status: 'OPEN', detail: lines.join('\n\n') };
     }
     const soldOut = mine.length ? ` (${mine.length} show(s) listed, none bookable)` : '';
