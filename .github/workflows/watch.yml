@@ -2,7 +2,7 @@ name: Watch Avengers Doomsday tickets
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       force_alert:
@@ -36,6 +36,8 @@ jobs:
         run: node check.js
         env:
           FORCE_ALERT: ${{ github.event.inputs.force_alert || '0' }}
+          SHOW_DATE: '2026-12-21'  # alert only for Centrepoint shows on this day
+          STATUS_EVERY_RUN: '1'    # Telegram status after every check; set to '0' to stop
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

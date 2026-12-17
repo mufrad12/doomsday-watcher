@@ -36,6 +36,10 @@ Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workf
 
 ## What the messages mean
 
+- **Which day**: `SHOW_DATE` in `.github/workflows/watch.yml` (now `2026-12-21`) limits the alert to
+  Centrepoint shows on that day. Change that one line to watch another day.
+- **"not on sale yet (checked HH:MM)"**: a short Telegram status after every check, while
+  `STATUS_EVERY_RUN` is `'1'`. Set it to `'0'` to stop them.
 - **"Tickets not open yet"**: a daily status note, sent on the first check after 9 AM Dhaka
   time while Doomsday has no bookable Centrepoint, Uttara show. Stops once tickets open.
 - **"Now marked Now Showing"**: a one-time heads-up that bookings may be opening, sent before

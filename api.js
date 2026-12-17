@@ -5,6 +5,7 @@ const ORG_ID = '0ab00001-0000-0000-0000-000000000001'; // STAR Cineplex
 const MOVIE = /doomsday/i;
 const VENUE = new RegExp(process.env.BRANCH || 'centrepoint', 'i');
 const MAX_DATES = 10;
+const SHOW_DATE = process.env.SHOW_DATE || ''; // e.g. 2026-12-21: only shows on this day count
 
 // Responses may be a bare array or wrapped in { items | data | results | value }.
 const asList = d => (Array.isArray(d) ? d : d && [d.items, d.data, d.results, d.value].find(Array.isArray)) || null;
@@ -31,8 +32,9 @@ function isBookable(s, today) {
   if (/cancel|closed|draft|ended|archiv|sold|review|pending|reject/i.test(String(s.status || ''))) return false;
   if (today && s.date && String(s.date).slice(0, 10) < today) return false; // past show
   if (/^counter$/i.test(String(s.effectiveSalesChannel || ''))) return false; // not sold online
-  const seats = [s.availableSeats, s.onlineSeats].filter(n => typeof n === 'number');
-  if (seats.length) return seats.some(n => n > 0);
+  // availableSeats is seats left; onlineSeats is the hall's online allotment, so only a fallback.
+  if (typeof s.availableSeats === 'number') return s.availableSeats > 0;
+  if (typeof s.onlineSeats === 'number') return s.onlineSeats > 0;
   return /open|active|scheduled|sale|published|live/i.test(String(s.status || ''));
 }
 
@@ -68,7 +70,8 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
       if (failures === dates.length) return { status: 'ERROR', detail: 'Shows endpoint failed for every date' };
     }
     // The server may ignore filters, so check movie and venue here too.
-    const mine = shows.filter(s => (!s.movieId || s.movieId === movie.id) && (!s.venueId || s.venueId === venue.id));
+    const mine = shows.filter(s => (!s.movieId || s.movieId === movie.id) && (!s.venueId || s.venueId === venue.id)
+      && (!SHOW_DATE || String(s.date || '').slice(0, 10) === SHOW_DATE));
     const today = dhakaDate(0, now);
     const open = mine.filter(s => isBookable(s, today));
     if (open.length) {
@@ -79,7 +82,7 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
       return { status: 'OPEN', detail: lines.join('\n\n') };
     }
     const soldOut = mine.length ? ` (${mine.length} show(s) listed, none bookable)` : '';
-    return { status: 'NOT_OPEN', detail: `No bookable Centrepoint shows yet${soldOut}`, nowShowing: movie.isNowShowing === true };
+    return { status: 'NOT_OPEN', detail: `No bookable Centrepoint shows${SHOW_DATE ? ` on ${SHOW_DATE}` : ''} yet${soldOut}`, nowShowing: movie.isNowShowing === true };
   } catch (e) {
     return { status: 'ERROR', detail: e.message };
   }

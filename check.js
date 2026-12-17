@@ -9,6 +9,10 @@ const URL = process.env.TARGET_URL || 'https://www.starcineplex.com/showtimes';
 const MOVIE = /doomsday/i;
 const BRANCH = new RegExp(process.env.BRANCH || 'centrepoint', 'i');
 const STATE_FILE = 'state/state.json';
+const SHOW_DATE = process.env.SHOW_DATE || ''; // only shows on this day count, e.g. 2026-12-21
+const DAY_LABEL = SHOW_DATE ? new Date(`${SHOW_DATE}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'UTC' }) : ''; // "Mon 21 Dec"
+const OPEN_KEY = SHOW_DATE ? `alertedOpen_${SHOW_DATE}` : 'alertedOpen';
+const FOR_DAY = DAY_LABEL ? ` ${DAY_LABEL}` : '';
 const ERROR_ALERT_GAP_MS = 6 * 60 * 60 * 1000;
 
 function loadState() {
@@ -97,7 +101,8 @@ async function checkPage() {
       if (await btn.count()) { await btn.click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(3000); }
       const r = await scanBranch(page);
       branchSeen = branchSeen || r.branchFound;
-      r.shows.forEach(s => { if (!found.some(f => f.endsWith(s.url))) found.push(`${label} ${s.time} ${s.title}\nShow ID: ${(s.url.match(/\/shows\/([^/?#]+)/) || [])[1] || '?'}\n${s.url}`); });
+      const wanted = !DAY_LABEL || label.includes(DAY_LABEL.slice(4)); // only the watched day counts
+      if (wanted) r.shows.forEach(s => { if (!found.some(f => f.endsWith(s.url))) found.push(`${label} ${s.time} ${s.title}\nShow ID: ${(s.url.match(/\/shows\/([^/?#]+)/) || [])[1] || '?'}\n${s.url}`); });
     }
     if (!branchSeen) return { status: 'ERROR', detail: 'Layout not recognised: Centrepoint, Uttara section not found' };
     return { status: found.length ? 'OPEN' : 'NOT_OPEN', branchSelected, detail: found.join('\n\n') };
@@ -142,11 +147,11 @@ async function check() {
     state.alertedNowShowing = true;
   }
 
-  if (r.status === 'OPEN' && (!state.alertedOpen || process.env.FORCE_ALERT === '1')) {
+  if (r.status === 'OPEN' && (!state[OPEN_KEY] || process.env.FORCE_ALERT === '1')) {
     const note = r.via === 'api' || r.branchSelected ? '' : '\n(Warning: could not click the Centrepoint, Uttara button; showtimes were still read from its section.)';
-    await alertAll('Avengers: Doomsday tickets are OPEN at Star Cineplex',
+    await alertAll(`Avengers: Doomsday${FOR_DAY} tickets are OPEN at Centrepoint, Uttara`,
       `Book now: ${URL}${note}\n\nWhat the checker saw:\n${r.detail}`);
-    if (process.env.FORCE_ALERT !== '1') state.alertedOpen = true;
+    if (process.env.FORCE_ALERT !== '1') state[OPEN_KEY] = true;
   } else if (r.status === 'BLOCKED' || r.status === 'ERROR') {
     if (Date.now() - (state.lastErrorAlert || 0) > ERROR_ALERT_GAP_MS) {
       await alertAll(`Ticket checker problem: ${r.status}`,
@@ -154,12 +159,16 @@ async function check() {
       state.lastErrorAlert = Date.now();
     }
   } else if (r.status === 'NOT_OPEN') {
+    if (process.env.STATUS_EVERY_RUN === '1') { // short Telegram-only status after every check
+      const t = new Date(Date.now() + 6 * 3600000).toISOString().slice(11, 16);
+      await sendTelegram(`Doomsday${FOR_DAY}: not on sale yet at Centrepoint, Uttara (checked ${t} Dhaka time)`).catch(e => console.error('Status failed:', e.message));
+    }
     // One "still not released" note a day, on the first check after 9 AM Dhaka time (UTC+6, no DST).
     const dhaka = new Date(Date.now() + 6 * 3600000);
     const today = dhaka.toISOString().slice(0, 10);
     if (dhaka.getUTCHours() >= 9 && state.lastDailyNote !== today) {
-      await alertAll('Avengers: Doomsday: tickets not open yet at Centrepoint, Uttara',
-        `Checked ${today} ${dhaka.toISOString().slice(11, 16)} Dhaka time.\n${r.detail}.\n\nThe watcher keeps checking every 15 minutes and will alert you as soon as Doomsday shows can be booked.`);
+      await alertAll(`Avengers: Doomsday${FOR_DAY}: tickets not open yet at Centrepoint, Uttara`,
+        `Checked ${today} ${dhaka.toISOString().slice(11, 16)} Dhaka time.\n${r.detail}.\n\nThe watcher keeps checking every 15 minutes and will alert you as soon as Doomsday${FOR_DAY} shows can be booked.`);
       state.lastDailyNote = today;
     }
   }
