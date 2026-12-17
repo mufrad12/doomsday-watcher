@@ -45,6 +45,10 @@ Open the *Actions* tab, pick *Watch Avengers Doomsday tickets*, click *Run workf
   `STATUS_EVERY_RUN` is `'1'`. Off (`'0'`) now.
 - `DAILY_NOTE`: `'1'` sends the daily "not open yet" note below; off (`'0'`) now, so the only
   messages are the OPEN alert and a problem alert at most every 6 hours.
+- **"New ... show at Centrepoint, Uttara"**: after the first OPEN alert, one short alert for each show
+  that newly has seats on the watched day (added later, or a sold-out show that got seats back).
+  Never twice for the same show. Telegram alerts carry a "Book on Star Cineplex" button for the
+  first show listed; if Telegram refuses the button, the message is resent without it.
 - **"Tickets not open yet"**: a daily status note, sent on the first check after 9 AM Dhaka
   time while Doomsday has no bookable Centrepoint, Uttara show. Stops once tickets open.
 - **"Now marked Now Showing"**: a one-time heads-up that bookings may be opening, sent before

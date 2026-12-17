@@ -23,15 +23,23 @@ function saveState(s) {
   fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
 }
 
-async function sendTelegram(text) {
+async function sendTelegram(text, bookUrl) {
   const { TELEGRAM_BOT_TOKEN: t, TELEGRAM_CHAT_ID: c } = process.env;
   if (!t || !c) return console.log('Telegram not configured, skipped');
   // Telegram rejects messages over 4096 characters; the email keeps the full list.
   if (text.length > 4000) text = text.slice(0, text.lastIndexOf('\n\n', 3900)) + '\n\n...more shows, full list in your email.';
-  const r = await fetch(`https://api.telegram.org/bot${t}/sendMessage`, {
+  const msg = { chat_id: c, text };
+  if (bookUrl) msg.reply_markup = { inline_keyboard: [[{ text: 'Book on Star Cineplex', url: bookUrl }]] };
+  const send = m => fetch(`https://api.telegram.org/bot${t}/sendMessage`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: c, text }),
+    body: JSON.stringify(m),
   });
+  let r = await send(msg);
+  if (!r.ok && msg.reply_markup) { // never lose the alert over the button
+    console.error(`Telegram refused the button (${r.status}: ${await r.text()}), resending without it`);
+    delete msg.reply_markup;
+    r = await send(msg);
+  }
   if (!r.ok) throw new Error(`Telegram ${r.status}: ${await r.text()}`);
   console.log('Telegram sent');
 }
@@ -44,8 +52,8 @@ async function sendEmail(subject, text) {
   console.log('Email sent');
 }
 
-async function alertAll(subject, text) {
-  const results = await Promise.allSettled([sendTelegram(`${subject}\n\n${text}`), sendEmail(subject, text)]);
+async function alertAll(subject, text, bookUrl) {
+  const results = await Promise.allSettled([sendTelegram(`${subject}\n\n${text}`, bookUrl), sendEmail(subject, text)]);
   results.filter(r => r.status === 'rejected').forEach(r => console.error('Alert failed:', r.reason.message));
 }
 
@@ -95,6 +103,7 @@ async function checkPage() {
     const dates = Math.max(1, Math.min(await dateButtons.count(), 7));
     let branchSeen = false;
     const found = [];
+    const list = []; // same shows as data: { id, url, block }
     for (let i = 0; i < dates; i++) {
       const btn = dateButtons.nth(i);
       const label = (await btn.count()) ? (await btn.innerText()).replace(/\s+/g, '').replace(/^([A-Za-z]{3})(\d+)([A-Za-z]+)$/, '$1 $2 $3') : 'today';
@@ -102,10 +111,15 @@ async function checkPage() {
       const r = await scanBranch(page);
       branchSeen = branchSeen || r.branchFound;
       const wanted = !DAY_LABEL || label.includes(DAY_LABEL.slice(4)); // only the watched day counts
-      if (wanted) r.shows.forEach(s => { if (!found.some(f => f.endsWith(s.url))) found.push(`${label} ${s.time} ${s.title}\nShow ID: ${(s.url.match(/\/shows\/([^/?#]+)/) || [])[1] || '?'}\n${s.url}`); });
+      if (wanted) r.shows.forEach(s => {
+        if (found.some(f => f.endsWith(s.url))) return;
+        const id = (s.url.match(/\/shows\/([^/?#]+)/) || [])[1] || s.url;
+        found.push(`${label} ${s.time} ${s.title}\nShow ID: ${id}\n${s.url}`);
+        list.push({ id, url: s.url, block: found[found.length - 1] });
+      });
     }
     if (!branchSeen) return { status: 'ERROR', detail: 'Layout not recognised: Centrepoint, Uttara section not found' };
-    return { status: found.length ? 'OPEN' : 'NOT_OPEN', branchSelected, detail: found.join('\n\n') };
+    return { status: found.length ? 'OPEN' : 'NOT_OPEN', branchSelected, detail: found.join('\n\n'), shows: list };
   } catch (e) {
     return { status: 'ERROR', detail: e.message.split('\n')[0] };
   } finally {
@@ -155,11 +169,22 @@ async function check() {
     state.alertedNowShowing = true;
   }
 
+  const shows = r.shows || [];
+  const SEEN_KEY = `seenShows_${SHOW_DATE || 'any'}`;
   if (r.status === 'OPEN' && (!state[OPEN_KEY] || process.env.FORCE_ALERT === '1')) {
     const note = r.via === 'api' || r.branchSelected ? '' : '\n(Warning: could not click the Centrepoint, Uttara button; showtimes were still read from its section.)';
     await alertAll(`Avengers: Doomsday${FOR_DAY} tickets are OPEN at Centrepoint, Uttara`,
-      `Book now: ${URL}${note}\n\nWhat the checker saw:\n${r.detail}`);
-    if (process.env.FORCE_ALERT !== '1') state[OPEN_KEY] = true;
+      `Book now: ${URL}${note}\n\nWhat the checker saw:\n${r.detail}`, shows[0] && shows[0].url);
+    if (process.env.FORCE_ALERT !== '1') { state[OPEN_KEY] = true; state[SEEN_KEY] = shows.map(s => s.id); }
+  } else if (r.status === 'OPEN') {
+    // Already alerted: send one short alert for shows added since, never for the same show twice.
+    if (!state[SEEN_KEY]) state[SEEN_KEY] = shows.map(s => s.id); // alerted before this feature existed
+    const added = shows.filter(s => !state[SEEN_KEY].includes(s.id));
+    if (added.length) {
+      await alertAll(`New Avengers: Doomsday${FOR_DAY} show${added.length > 1 ? 's' : ''} at Centrepoint, Uttara`,
+        `${added.map(s => s.block).join('\n\n')}`, added[0].url);
+      state[SEEN_KEY].push(...added.map(s => s.id));
+    }
   } else if (r.status === 'BLOCKED' || r.status === 'ERROR') {
     if (Date.now() - (state.lastErrorAlert || 0) > ERROR_ALERT_GAP_MS) {
       await alertAll(`Ticket checker problem: ${r.status}`,

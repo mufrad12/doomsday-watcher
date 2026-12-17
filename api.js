@@ -82,17 +82,19 @@ async function checkViaApi(fetchFn, log = () => {}, now = new Date()) {
     const open = mine.filter(s => isBookable(s, today));
     if (open.length) {
       const sorted = [...open.filter(isPreferred), ...open.filter(s => !isPreferred(s))];
-      const lines = sorted.map(s => {
+      const list = sorted.map(s => {
+        const url = `https://starcineplex.com/shows/${s.id}/seats`;
         const seats = typeof s.availableSeats === 'number' ? `, ${s.availableSeats} seats left` : '';
         const star = isPreferred(s) ? `⭐ YOUR SHOW: ` : '';
         const pick = isPreferred(s) && PREFER_SEATS ? `\nPick ${PREFER_SEATS}` : '';
-        return `${star}${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}${pick}\nShow ID: ${s.id}\nhttps://starcineplex.com/shows/${s.id}/seats`;
+        return { id: s.id, url, block: `${star}${String(s.date || '').slice(0, 10)} ${s.time || ''} ${s.format || ''}${seats}${pick}\nShow ID: ${s.id}\n${url}` };
       });
+      const lines = list.map(x => x.block);
       if (PREFER_TIME && !open.some(isPreferred)) {
         const why = mine.some(isPreferred) ? 'sold out' : 'not listed';
         lines.unshift(`Your show (${PREFER_TIME} ${PREFER_FORMAT}): ${why}. Other Centrepoint shows with seats:`);
       }
-      return { status: 'OPEN', detail: lines.join('\n\n') };
+      return { status: 'OPEN', detail: lines.join('\n\n'), shows: list };
     }
     const soldOut = mine.length ? ` (${mine.length} show(s) listed, none bookable)` : '';
     return { status: 'NOT_OPEN', detail: `No bookable Centrepoint shows${SHOW_DATE ? ` on ${SHOW_DATE}` : ''} yet${soldOut}`, nowShowing: movie.isNowShowing === true };
